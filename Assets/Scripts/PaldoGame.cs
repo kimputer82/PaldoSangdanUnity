@@ -51,6 +51,7 @@ public class PaldoGame : MonoBehaviour
     readonly List<int> sel = new List<int>();
     int modalKind;          // 0 없음, 1 장터 패, 2 외상 패, 3 더미, 4 상권, 5 상단 정보
     int modalR, modalC;
+    bool helpOpen;          // 게임 설명서 창
 
     string myName = "";
     string codeStr = "";
@@ -236,6 +237,7 @@ public class PaldoGame : MonoBehaviour
         t.raycastTarget = false;
         t.horizontalOverflow = HorizontalWrapMode.Overflow;   // 줄바꿈은 WrapWords 가 단어 단위로 미리 넣습니다
         t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.lineSpacing = 1.15f;   // 한글은 기본 줄간격이 빽빽해서 조금 넓힘
         return t;
     }
 
@@ -667,6 +669,7 @@ public class PaldoGame : MonoBehaviour
         if (S == null) Home();
         else if (S.phase == "lobby") Lobby();
         else { Game(); Modals(); }
+        if (helpOpen) HelpSheet();
     }
 
     // ───────── 첫 화면 ─────────
@@ -731,31 +734,26 @@ public class PaldoGame : MonoBehaviour
             StartCoroutine(CreateRoom());
         });
 
-        // 놀이 방법
+        // 놀이 방법 (짧게). 자세한 내용은 설명서 창에서
         var n2 = Panel(stage, 690, 530, 540, 480);
         L(n2, 24, 14, 480, 50, "놀이 방법", 38, INK, TextAnchor.MiddleLeft, true);
-        L(n2, 24, 64, 490, 34, "내 차례에 셋 중 하나를 합니다.", 24, MUTE);
+        L(n2, 24, 66, 490, 34, "내 차례에 셋 중 하나를 합니다.", 24, MUTE);
         string[] actName = { "물건 떼기", "패 열기", "외상" };
         string[] actDesc =
         {
-            "서로 다른 물건 3개, 또는 창고에 4개 이상 남은 물건 2개를 가져옵니다.",
-            "값을 치르고 패를 엽니다. 연 패는 그 물건 값을 1개씩 계속 깎아 줍니다.",
-            "패 1장을 찜하고 엽전 1개를 받습니다. 엽전은 어떤 물건 대신으로도 씁니다."
+            "창고에서 물건을 가져옵니다.",
+            "물건을 내고 패를 열어 명성을 얻습니다.",
+            "패 1장을 찜하고 엽전 1개를 받습니다."
         };
         for (int i = 0; i < 3; i++)
         {
-            float y = 108 + i * 86;
-            var num = Box(n2, 24, y + 4, 44, 44, ACCENT, sCircle);
-            L(num, 0, 0, 44, 44, (i + 1).ToString(), 26, WHITE, TextAnchor.MiddleCenter);
-            L(n2, 82, y, 430, 34, actName[i], 30, INK, TextAnchor.MiddleLeft, true);
-            L(n2, 82, y + 34, 430, 50, actDesc[i], 20, MUTE, TextAnchor.UpperLeft, false, true);
+            float y = 118 + i * 88;
+            var num = Box(n2, 24, y + 6, 48, 48, ACCENT, sCircle);
+            L(num, 0, 0, 48, 48, (i + 1).ToString(), 28, WHITE, TextAnchor.MiddleCenter);
+            L(n2, 88, y, 420, 38, actName[i], 32, INK, TextAnchor.MiddleLeft, true);
+            L(n2, 88, y + 40, 420, 32, actDesc[i], 21, MUTE, TextAnchor.MiddleLeft);
         }
-        Box(n2, 24, 370, 490, 2, LINE);
-        L(n2, 24, 378, 490, 96,
-            "장날: 바퀴마다 한 물건의 패 값이 1개 싸집니다.\n" +
-            "상권: 조건을 채우면 명성 2와 능력을 얻습니다.\n" +
-            "먼저 목표 명성에 닿으면 그 바퀴까지 돌고, 명성이 가장 높은 상단이 이깁니다.",
-            19, MUTE, TextAnchor.UpperLeft);
+        Btn(n2, 24, 392, 488, 68, "게임 설명서 보기", WHITE, INK, 28, true, () => { helpOpen = true; Render(); });
 
         // 방 들어가기
         var b = Panel(stage, 1260, 280, 540, 730);
@@ -903,9 +901,10 @@ public class PaldoGame : MonoBehaviour
             L(cf, 52, 0, 154, 44, "장날 " + Rules.GOODS[S.fair], 24, INK, TextAnchor.MiddleLeft);
         }
         string turnText = S.phase != "play" ? "놀이 끝" : (local ? cur.name + " 차례" : (mine ? "내 차례예요!" : cur.name + " 차례"));
-        var tp = Box(stage, 1330, 10, 400, 60, (mine && !local) ? (Color)GOLD : (Color)PANEL, sRound);
-        L(tp, 0, 0, 400, 60, turnText, 34, INK, TextAnchor.MiddleCenter, true);
-        Btn(stage, 1750, 12, 150, 56, "나가기", PANEL, INK, 24, true, Leave);
+        var tp = Box(stage, 1330, 10, 300, 60, (mine && !local) ? (Color)GOLD : (Color)PANEL, sRound);
+        L(tp, 0, 0, 300, 60, turnText, 30, INK, TextAnchor.MiddleCenter, true);
+        Btn(stage, 1640, 12, 120, 56, "설명서", PANEL, INK, 24, true, () => { helpOpen = true; Render(); });
+        Btn(stage, 1770, 12, 130, 56, "나가기", PANEL, INK, 24, true, Leave);
 
         // 상권
         L(stage, 20, 80, 96, 100, "상권", 38, INK, TextAnchor.MiddleCenter, true);
@@ -1093,12 +1092,61 @@ public class PaldoGame : MonoBehaviour
         if (onClick != null) Click(outer, onClick);
     }
 
+    // ───────── 게임 설명서 창 ─────────
+    // 제목과 본문 한 덩어리를 그리고, 다음 덩어리가 시작할 y 를 돌려줍니다. num 이 1 이상이면 번호 동그라미를 붙입니다.
+    float HelpBlock(Transform p, float x, float y, float w, int num, string title, string body)
+    {
+        float tx = x;
+        if (num > 0)
+        {
+            var c = Box(p, x, y + 1, 42, 42, ACCENT, sCircle);
+            L(c, 0, 0, 42, 42, num.ToString(), 24, WHITE, TextAnchor.MiddleCenter);
+            tx = x + 56;
+        }
+        L(p, tx, y, w - (tx - x), 44, title, num > 0 ? 30 : 34, INK, TextAnchor.MiddleLeft, true);
+        var t = L(p, tx, y + 50, w - (tx - x), 10, body, 21, MUTE, TextAnchor.UpperLeft, false, true);
+        t.lineSpacing = 1.3f;
+        return y + 50 + t.preferredHeight + 22;
+    }
+
+    void HelpSheet()
+    {
+        var sh = Sheet(1640, 1010, true);
+        L(sh, 56, 26, 800, 80, "게임 설명서", 58, INK, TextAnchor.MiddleLeft, true);
+        Btn(sh, 1404, 34, 180, 66, "닫기", ACCENT, WHITE, 28, true, () => { helpOpen = false; Render(); });
+        Box(sh, 56, 114, 1528, 3, LINE);
+
+        float y = 134;
+        y = HelpBlock(sh, 56, y, 730, 0, "목표",
+            "물건을 모아 패를 열고 명성을 쌓습니다. 누군가 목표 명성에 닿으면 그 바퀴를 끝까지 돕니다. 명성이 가장 높은 상단이 이기고, 같으면 패를 적게 연 상단이 이깁니다.");
+        y = HelpBlock(sh, 56, y, 730, 0, "내 차례에 하는 일", "아래 셋 중 하나를 고릅니다.");
+        y = HelpBlock(sh, 56, y, 730, 1, "물건 떼기",
+            "서로 다른 물건을 3개까지 가져옵니다. 또는 창고에 4개 이상 남은 물건을 2개 가져옵니다. 같은 물건을 한 번 더 누르면 2개가 됩니다.");
+        y = HelpBlock(sh, 56, y, 730, 2, "패 열기",
+            "패에 적힌 값만큼 물건을 내고 패를 엽니다. 깃발 옆 숫자가 그 패의 명성입니다. 연 패는 그 물건 값을 1개씩 계속 깎아 줍니다.");
+        HelpBlock(sh, 56, y, 730, 3, "외상",
+            "패 1장을 찜하고 엽전 1개를 받습니다. 찜한 패는 나만 열 수 있습니다. 3장까지 찜할 수 있습니다.");
+
+        Box(sh, 818, 134, 3, 840, LINE);
+        float y2 = 134;
+        y2 = HelpBlock(sh, 852, y2, 730, 0, "엽전",
+            "어떤 물건 대신으로도 쓸 수 있습니다. 외상을 할 때만 얻습니다.");
+        y2 = HelpBlock(sh, 852, y2, 730, 0, "물건 한도",
+            "손에 든 물건과 엽전은 합쳐서 10개까지입니다. 넘으면 차례가 끝날 때 골라서 창고에 돌려놓습니다.");
+        y2 = HelpBlock(sh, 852, y2, 730, 0, "장날",
+            "한 바퀴가 돌 때마다 장날 물건이 바뀝니다. 장날 물건의 패는 값이 1개 쌉니다. 화면 위쪽과 패의 노란 딱지로 알 수 있습니다.");
+        y2 = HelpBlock(sh, 852, y2, 730, 0, "상권",
+            "상권 패에 적힌 수만큼 패를 열면 그 차례가 끝날 때 손잡습니다. 명성 " + Rules.PATRON_FAME + "와 능력을 얻습니다. 상권 패를 누르면 능력을 볼 수 있습니다.");
+        HelpBlock(sh, 852, y2, 730, 0, "알아 두면 좋은 것",
+            "패나 더미를 누르면 열기와 외상을 고를 수 있습니다. 상단 이름표를 누르면 그 상단의 능력이 보입니다. 테두리가 노란 패는 지금 열 수 있는 패입니다.");
+    }
+
     // ───────── 창 ─────────
     RectTransform Sheet(float w, float h, bool closable)
     {
         var veil = Box(stage, 0, 0, 1920, 1080, A(INK, 0.55f));
         veil.GetComponent<Image>().raycastTarget = true;
-        if (closable) Click(veil, () => { modalKind = 0; Render(); });
+        if (closable) Click(veil, () => { modalKind = 0; helpOpen = false; Render(); });
         float x = (1920 - w) / 2f, y = (1080 - h) / 2f;
         var edge = Box(stage, x - 3, y - 3, w + 6, h + 6, INK, sRound);
         edge.GetComponent<Image>().raycastTarget = true;   // 창 안을 눌러도 닫히지 않게
