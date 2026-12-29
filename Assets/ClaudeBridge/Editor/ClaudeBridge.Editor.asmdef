@@ -1,0 +1,6 @@
+{
+  "name": "ClaudeBridge.Editor",
+  "references": ["UnityEngine.UI"],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": false
+}
