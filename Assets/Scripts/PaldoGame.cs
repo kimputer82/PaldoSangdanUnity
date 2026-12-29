@@ -67,7 +67,7 @@ public class PaldoGame : MonoBehaviour
 
     bool Online
     {
-        get { return !string.IsNullOrEmpty(PaldoConfig.SupabaseUrl) && !string.IsNullOrEmpty(PaldoConfig.SupabaseKey); }
+        get { return !string.IsNullOrEmpty(PaldoConfig.FirebaseUrl); }
     }
 
     void Start()
@@ -373,30 +373,48 @@ public class PaldoGame : MonoBehaviour
         toastUntil = Time.unscaledTime + 2.8f;
     }
 
-    // ───────── 서버 (Supabase REST, 웹 버전과 같은 표 paldo_rooms) ─────────
-    IEnumerator Api(string method, string query, string body, Action<long, string> done)
+    // ───────── 서버 (Firebase Realtime Database, REST 방식) ─────────
+    // 저장 구조:  /paldo/rooms/<방 번호>/meta    { host, goal, phase("lobby"|"play"), t }
+    //                                    /players { <내 id>: { name, t } }          ← 각자 자기 칸만 써서 동시에 들어와도 안 꼬임
+    //                                    /game    { version, state("게임 상태 JSON 글자") }
+    // 차례인 사람만 game 을 고치므로 충돌이 드뭅니다. 쓰기 직전에 version 을 한 번 더 확인합니다.
+    string lobbySig = "";
+
+    static string RoomUrl(string c, string sub)
     {
-        string url = PaldoConfig.SupabaseUrl.TrimEnd('/') + "/rest/v1/paldo_rooms" + query;
+        return PaldoConfig.FirebaseUrl.TrimEnd('/') + "/paldo/rooms/" + c + sub + ".json";
+    }
+
+    IEnumerator Http(string method, string url, string body, Action<long, string> done)
+    {
         using (var req = new UnityWebRequest(url, method))
         {
-            if (body != null) req.uploadHandler = new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(body));
+            if (body != null)
+            {
+                req.uploadHandler = new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(body));
+                req.SetRequestHeader("Content-Type", "application/json");
+            }
             req.downloadHandler = new DownloadHandlerBuffer();
-            req.SetRequestHeader("apikey", PaldoConfig.SupabaseKey);
-            req.SetRequestHeader("Authorization", "Bearer " + PaldoConfig.SupabaseKey);
-            req.SetRequestHeader("Content-Type", "application/json");
-            req.SetRequestHeader("Prefer", "return=representation");
             yield return req.SendWebRequest();
             done(req.responseCode, req.downloadHandler != null ? req.downloadHandler.text : "");
         }
     }
 
-    static List<object> Rows(string text)
+    static long Now() { return DateTimeOffset.UtcNow.ToUnixTimeSeconds(); }
+
+    static Dictionary<string, object> Obj(string text)
     {
-        try { return MiniJson.Parse(text) as List<object>; }
+        try { return MiniJson.Parse(text) as Dictionary<string, object>; }
         catch (Exception) { return null; }
     }
 
-    static string NowIso() { return DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss") + "Z"; }
+    static object Get(Dictionary<string, object> d, string k)
+    {
+        object v;
+        return d != null && d.TryGetValue(k, out v) ? v : null;
+    }
+
+    static string Str(object o) { return o == null ? "" : o.ToString(); }
 
     IEnumerator PollLoop()
     {
@@ -411,23 +429,62 @@ public class PaldoGame : MonoBehaviour
     IEnumerator Pull()
     {
         if (local || code == null) yield break;
+        string c = code;
         long st = 0; string tx = null;
-        yield return Api("GET", "?code=eq." + code + "&select=state,version", null, (a, b) => { st = a; tx = b; });
-        if (st != 200 || code == null || busy) yield break;
-        var rows = Rows(tx);
-        if (rows == null) yield break;
-        if (rows.Count == 0) { Toast("방이 사라졌어요."); Leave(); yield break; }
-        var row = rows[0] as Dictionary<string, object>;
-        if (row == null) yield break;
-        int v = Convert.ToInt32(row["version"]);
-        if (v != ver)
+        if (S != null && S.phase != "lobby")
         {
-            ver = v;
-            S = GameState.FromObj(row["state"]);
-            sel.Clear();
-            modalKind = 0;
-            Render();
+            // 놀이 중에는 번호만 가볍게 확인하고, 바뀌었을 때만 전체를 받습니다
+            yield return Http("GET", RoomUrl(c, "/game/version"), null, (a, b) => { st = a; tx = b; });
+            if (st != 200 || code != c || busy) yield break;
+            int v;
+            if (!int.TryParse((tx ?? "").Trim(), out v) || v == ver) yield break;
         }
+        yield return Http("GET", RoomUrl(c, ""), null, (a, b) => { st = a; tx = b; });
+        if (st != 200 || code != c || busy) yield break;
+        var room = Obj(tx);
+        if (room == null)
+        {
+            if ((tx ?? "").Trim() == "null") { Toast("방이 사라졌어요."); Leave(); }
+            yield break;
+        }
+        ApplyRoom(room);
+    }
+
+    void ApplyRoom(Dictionary<string, object> room)
+    {
+        var meta = Get(room, "meta") as Dictionary<string, object>;
+        var game = Get(room, "game") as Dictionary<string, object>;
+        if (meta == null) return;
+        if (game != null && Str(Get(meta, "phase")) != "lobby")
+        {
+            int v = Convert.ToInt32(Get(game, "version"));
+            if (S != null && S.phase != "lobby" && v == ver) return;
+            GameState gs;
+            try { gs = GameState.FromObj(MiniJson.Parse(Str(Get(game, "state")))); }
+            catch (Exception) { return; }
+            ver = v; S = gs; sel.Clear(); modalKind = 0;
+            Render();
+            return;
+        }
+        var lobby = new GameState { phase = "lobby", host = Str(Get(meta, "host")), goal = Convert.ToInt32(Get(meta, "goal")) };
+        var pl = Get(room, "players") as Dictionary<string, object>;
+        var rows = new List<KeyValuePair<long, PlayerState>>();
+        if (pl != null)
+        {
+            foreach (var kv in pl)
+            {
+                var pd = kv.Value as Dictionary<string, object>;
+                if (pd == null) continue;
+                long t = Get(pd, "t") != null ? Convert.ToInt64(Get(pd, "t")) : 0;
+                rows.Add(new KeyValuePair<long, PlayerState>(t, new PlayerState { id = kv.Key, name = Str(Get(pd, "name")) }));
+            }
+        }
+        rows.Sort((x, y) => x.Key != y.Key ? x.Key.CompareTo(y.Key) : string.CompareOrdinal(x.Value.id, y.Value.id));
+        string sig = lobby.host + "|" + lobby.goal;
+        foreach (var r in rows) { lobby.players.Add(r.Value); sig += "|" + r.Value.id + ":" + r.Value.name; }
+        if (S != null && S.phase == "lobby" && sig == lobbySig) return;   // 바뀐 게 없으면 다시 그리지 않음
+        lobbySig = sig; S = lobby; ver = 0; sel.Clear(); modalKind = 0;
+        Render();
     }
 
     void Push(GameState ns)
@@ -440,25 +497,47 @@ public class PaldoGame : MonoBehaviour
     IEnumerator PushCo(GameState ns)
     {
         busy = true;
-        string body = "{\"state\":" + ns.ToJson() + ",\"version\":" + (ver + 1) + ",\"updated_at\":\"" + NowIso() + "\"}";
+        string c = code;
         long st = 0; string tx = null;
-        yield return Api("PATCH", "?code=eq." + code + "&version=eq." + ver, body, (a, b) => { st = a; tx = b; });
-        busy = false;
-        var rows = st == 200 ? Rows(tx) : null;
-        if (rows == null) { Toast("연결이 불안정해요. 다시 눌러 주세요."); yield break; }
-        if (rows.Count == 0)
+        bool starting = S != null && S.phase == "lobby";
+        if (!starting)
         {
-            Toast("다른 친구가 먼저 움직였어요. 다시 해 보세요.");
-            yield return Pull();
+            yield return Http("GET", RoomUrl(c, "/game/version"), null, (a, b) => { st = a; tx = b; });
+            int v;
+            if (st != 200 || !int.TryParse((tx ?? "").Trim(), out v))
+            {
+                busy = false;
+                Toast("연결이 불안정해요. 다시 눌러 주세요.");
+                yield break;
+            }
+            if (v != ver)
+            {
+                busy = false;
+                Toast("다른 친구가 먼저 움직였어요. 다시 해 보세요.");
+                yield return Pull();
+                yield break;
+            }
+        }
+        int nv = ver + 1;
+        var wrap = new Dictionary<string, object>();
+        wrap["version"] = nv;
+        wrap["state"] = ns.ToJson();
+        yield return Http("PUT", RoomUrl(c, "/game"), MiniJson.Serialize(wrap), (a, b) => { st = a; tx = b; });
+        if (st != 200)
+        {
+            busy = false;
+            Toast("연결이 불안정해요. 다시 눌러 주세요.");
             yield break;
         }
-        S = ns; ver++; sel.Clear(); modalKind = 0;
+        if (starting) yield return Http("PATCH", RoomUrl(c, "/meta"), "{\"phase\":\"play\"}", (a, b) => { });
+        busy = false;
+        S = ns; ver = nv; sel.Clear(); modalKind = 0;
         Render();
     }
 
     void Leave()
     {
-        S = null; code = null; local = false; ver = 0; busy = false;
+        S = null; code = null; local = false; ver = 0; busy = false; lobbySig = "";
         sel.Clear(); modalKind = 0;
         PlayerPrefs.DeleteKey("paldo_room");
         Render();
@@ -467,23 +546,28 @@ public class PaldoGame : MonoBehaviour
     IEnumerator CreateRoom()
     {
         long st = 0; string tx = null;
-        string old = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-ddTHH:mm:ss") + "Z";
-        yield return Api("DELETE", "?updated_at=lt." + old, null, (a, b) => { });
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 6; i++)
         {
             string c = UnityEngine.Random.Range(1000, 10000).ToString();
-            var s = new GameState { phase = "lobby", host = myId, goal = goalSel };
-            s.players.Add(new PlayerState { id = myId, name = myName.Trim() });
-            string body = "{\"code\":\"" + c + "\",\"version\":1,\"state\":" + s.ToJson() + "}";
-            yield return Api("POST", "", body, (a, b) => { st = a; tx = b; });
-            if (st == 201 || st == 200)
-            {
-                code = c; ver = 0;
-                PlayerPrefs.SetString("paldo_room", c);
-                yield return Pull();
-                yield break;
-            }
-            if (st != 409) break;
+            yield return Http("GET", RoomUrl(c, "/meta"), null, (a, b) => { st = a; tx = b; });
+            if (st != 200) break;
+            var old = Obj(tx);
+            // 12시간 안에 만들어진 방 번호는 쓰는 중으로 보고 건너뜁니다. 그보다 오래된 번호는 다시 씁니다.
+            if (old != null && Get(old, "t") != null && Now() - Convert.ToInt64(Get(old, "t")) < 43200) continue;
+            var meta = new Dictionary<string, object>();
+            meta["host"] = myId; meta["goal"] = goalSel; meta["phase"] = "lobby"; meta["t"] = Now();
+            var me = new Dictionary<string, object>();
+            me["name"] = myName.Trim(); me["t"] = Now();
+            var players = new Dictionary<string, object>();
+            players[myId] = me;
+            var room = new Dictionary<string, object>();
+            room["meta"] = meta; room["players"] = players;
+            yield return Http("PUT", RoomUrl(c, ""), MiniJson.Serialize(room), (a, b) => { st = a; tx = b; });
+            if (st != 200) break;
+            code = c; ver = 0; S = null; lobbySig = "";
+            PlayerPrefs.SetString("paldo_room", c);
+            yield return Pull();
+            yield break;
         }
         Toast("서버에 연결하지 못했어요. 설정을 확인해 주세요.");
     }
@@ -491,34 +575,38 @@ public class PaldoGame : MonoBehaviour
     IEnumerator Join(string c, bool quiet)
     {
         long st = 0; string tx = null;
-        yield return Api("GET", "?code=eq." + c + "&select=state,version", null, (a, b) => { st = a; tx = b; });
-        var rows = st == 200 ? Rows(tx) : null;
-        if (rows == null) { if (!quiet) Toast("서버에 연결하지 못했어요."); yield break; }
-        if (rows.Count == 0)
+        yield return Http("GET", RoomUrl(c, ""), null, (a, b) => { st = a; tx = b; });
+        if (st != 200) { if (!quiet) Toast("서버에 연결하지 못했어요."); yield break; }
+        var room = Obj(tx);
+        var meta = room != null ? Get(room, "meta") as Dictionary<string, object> : null;
+        if (meta == null)
         {
             PlayerPrefs.DeleteKey("paldo_room");
             if (!quiet) Toast("그런 방이 없어요.");
             yield break;
         }
-        var row = rows[0] as Dictionary<string, object>;
-        int v = Convert.ToInt32(row["version"]);
-        var s = GameState.FromObj(row["state"]);
-        bool inRoom = s.players.Exists(p => p.id == myId);
+        var pl = Get(room, "players") as Dictionary<string, object>;
+        bool inRoom = pl != null && pl.ContainsKey(myId);
         if (!inRoom)
         {
             if (quiet) yield break;
-            if (s.phase != "lobby") { Toast("이미 시작한 방이에요."); yield break; }
-            if (s.players.Count >= 4) { Toast("방이 꽉 찼어요. (최대 4명)"); yield break; }
+            if (Str(Get(meta, "phase")) != "lobby") { Toast("이미 시작한 방이에요."); yield break; }
+            int count = pl != null ? pl.Count : 0;
+            if (count >= 4) { Toast("방이 꽉 찼어요. (최대 4명)"); yield break; }
             string nm = myName.Trim();
             if (nm == "") { Toast("상단 이름을 적어 주세요."); yield break; }
-            if (s.players.Exists(p => p.name == nm)) nm = nm + (s.players.Count + 1);
-            s.players.Add(new PlayerState { id = myId, name = nm });
-            string body = "{\"state\":" + s.ToJson() + ",\"version\":" + (v + 1) + ",\"updated_at\":\"" + NowIso() + "\"}";
-            yield return Api("PATCH", "?code=eq." + c + "&version=eq." + v, body, (a, b) => { st = a; tx = b; });
-            var ok = st == 200 ? Rows(tx) : null;
-            if (ok == null || ok.Count == 0) { Toast("다시 한 번 눌러 주세요."); yield break; }
+            if (pl != null)
+                foreach (var kv in pl)
+                {
+                    var pd = kv.Value as Dictionary<string, object>;
+                    if (pd != null && Str(Get(pd, "name")) == nm) { nm = nm + (count + 1); break; }
+                }
+            var me = new Dictionary<string, object>();
+            me["name"] = nm; me["t"] = Now();
+            yield return Http("PUT", RoomUrl(c, "/players/" + myId), MiniJson.Serialize(me), (a, b) => { st = a; tx = b; });
+            if (st != 200) { Toast("다시 한 번 눌러 주세요."); yield break; }
         }
-        code = c; ver = 0;
+        code = c; ver = 0; S = null; lobbySig = "";
         PlayerPrefs.SetString("paldo_room", c);
         yield return Pull();
     }

@@ -6,7 +6,7 @@
 - 바탕화면 `PaldoSangdanUnity` = 유니티 버전(6000.6.4f1, uGUI를 코드로 생성, 빌드 대상 WebGL).
 
 ## 결정된 것
-- 실시간 대전: Supabase REST 표 `paldo_rooms`(code, state jsonb, version, updated_at), 1.5초 폴링, version 낙관적 잠금. 웹/유니티가 같은 state JSON을 씀.
+- 실시간 대전(유니티 버전, 2026-12-29 변경): Firebase Realtime Database REST. 경로 /paldo/rooms/<번호>/{meta, players/<id>, game{version, state(JSON 글자)}}. 1.5초 폴링(놀이 중에는 version 만 확인), 쓰기 직전 version 재확인. 설정은 PaldoConfig.FirebaseUrl 한 줄. 웹 버전(paldo-sangdan)은 여전히 Supabase 라 서로 같은 방을 못 씀.
 - 물건: 비단(파랑)·인삼(빨강)·유기(노랑)·소금(흰색)·먹(검정) + 엽전. 비단 아이콘은 원본 빨강을 쪽빛으로 보정함.
 - 유니티 화면은 1920x1080 기준 절대 좌표, 상태가 바뀌면 통째로 다시 그림. 상단 이름은 직접 입력(최대 8글자, 레거시 InputField), 방 번호는 화면 숫자판.
 
@@ -16,7 +16,8 @@
 - WebGL 빌드에서 한글 이름 입력(IME)이 되는지 확인 필요.
 - 상권 그림 7장, 더미 뒷면 등은 미정.
 - GitHub: 계정 미연결 상태. 저장소에 올리는 일 남음.
-- Supabase 프로젝트 생성과 키 입력은 사용자가 할 일.
+- Firebase 프로젝트와 Realtime Database 생성, 규칙 설정, 주소 전달은 사용자가 할 일. 주소를 받으면 PaldoConfig.cs 에 넣고 온라인 시험 → 다시 빌드 → docs 갱신.
+- 웹 빌드: 다리 명령 `build` 로 Build/Web 에 만들고 docs/ 로 복사(GitHub Pages 용). 2026-12-29 첫 빌드 성공(약 25MB, 8분).
 
 ## Claude가 유니티를 다루는 방법 (파일 다리)
 - `Assets/ClaudeBridge/Editor/ClaudeBridge.cs` 가 에디터에서 0.3초마다 프로젝트 폴더의 `ClaudeBridge/cmd.txt` 를 읽어 실행하고 `result.txt` 에 답을 씀. 형식: `<번호> <명령> <인자>` 한 줄.
