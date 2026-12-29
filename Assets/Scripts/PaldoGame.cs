@@ -698,6 +698,7 @@ public class PaldoGame : MonoBehaviour
         NameInput(a, 24, 84, 488, 96);
         L(a, 24, 184, 488, 34, "눌러서 적으세요. " + NameMax + "글자까지", 20, MUTE);
 
+
         // 목표 명성
         var g = Panel(stage, 120, 530, 540, 210);
         L(g, 24, 14, 480, 50, "목표 명성", 38, INK, TextAnchor.MiddleLeft, true);
@@ -781,12 +782,33 @@ public class PaldoGame : MonoBehaviour
     }
 
     // 상단 이름을 직접 적는 칸. 적는 동안에는 화면을 다시 그리지 않습니다(커서가 사라지지 않게).
+    // 웹 빌드에서는 유니티 입력 칸이 한글 조합을 받지 못하므로, 그 자리에 브라우저의 입력 칸을 겹쳐 띄웁니다(PaldoInput.jslib).
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    static extern void PaldoOpenInput(string go, string value, int maxLen, float x, float y, float w, float h);
+#endif
+    Text webNameText;
+
     void NameInput(Transform p, float x, float y, float w, float h)
     {
         Box(p, x - 3, y - 3, w + 6, h + 6, INK, sRound);
         var rt = Box(p, x, y, w, h, WHITE, sRound);
         var im = rt.GetComponent<Image>();
         im.raycastTarget = true;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        bool empty = string.IsNullOrEmpty(myName);
+        webNameText = L(rt, 20, 0, w - 40, h, empty ? "눌러서 적기" : myName, empty ? 40 : 44,
+                        empty ? A(MUTE, 0.55f) : (Color)INK, TextAnchor.MiddleLeft, !empty);
+        Click(rt, () =>
+        {
+            var c = new Vector3[4];
+            rt.GetWorldCorners(c);   // 화면 픽셀 좌표: 0 왼쪽 아래, 1 왼쪽 위, 2 오른쪽 위
+            float fx = c[0].x / Screen.width, fy = 1f - c[1].y / Screen.height;
+            float fw = (c[2].x - c[0].x) / Screen.width, fh = (c[1].y - c[0].y) / Screen.height;
+            WebGLInput.captureAllKeyboardInput = false;   // 글쇠가 브라우저 입력 칸으로 가도록
+            PaldoOpenInput(gameObject.name, myName, NameMax, fx, fy, fw, fh);
+        });
+#else
         var ph = L(rt, 20, 0, w - 40, h, "예: 한강 상단", 40, A(MUTE, 0.55f), TextAnchor.MiddleLeft);
         var tx = L(rt, 20, 0, w - 40, h, "", 44, INK, TextAnchor.MiddleLeft, true);
         tx.supportRichText = false;
@@ -803,6 +825,25 @@ public class PaldoGame : MonoBehaviour
             myName = v;
             PlayerPrefs.SetString("paldo_name_text", v);
         });
+#endif
+    }
+
+    // 브라우저 입력 칸이 보내는 신호 (PaldoInput.jslib 에서 SendMessage 로 부름)
+    public void OnWebNameChanged(string v)
+    {
+        if (v == null) v = "";
+        if (v.Length > NameMax) v = v.Substring(0, NameMax);
+        myName = v;
+        PlayerPrefs.SetString("paldo_name_text", v);
+    }
+
+    public void OnWebNameDone(string v)
+    {
+        OnWebNameChanged(v);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        WebGLInput.captureAllKeyboardInput = true;
+#endif
+        if (S == null) Render();
     }
 
     // ───────── 대기실 ─────────
