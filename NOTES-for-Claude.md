@@ -31,3 +31,10 @@
 - `L(..., sentences: true)` 를 주면 문장 단위(. ! ? 뒤)로 먼저 줄을 바꿈. 지금 적용된 곳: 놀이 방법 설명, 이기는 법, 패 창 안내, 더미 창 안내, 물건 돌려놓기 안내, 알림(토스트). 기록(log)은 낱말 단위만.
 
 - 다리 명령 `endgame`: 시험용으로 지금 판을 끝난 것으로 바꿔 승리 창을 띄움.
+
+## 웹 빌드를 올리는 순서 (GitHub Pages, 주소 https://kimputer82.github.io/PaldoSangdanUnity/docs/)
+1. 다리 명령 `build` → `Build/Web` 에 생김 (2~8분).
+2. `Build/Web` 을 `docs/` 로 복사하고 `docs/.nojekyll` 유지.
+3. `python3 tools/patch-web.py docs/index.html` 실행: 게임을 창에 꽉 채우고, 처음 누를 때 전체 화면으로 들어가게 함(브라우저는 누르기 전 전체 화면을 허락하지 않음). 빌드할 때마다 다시 실행해야 함.
+4. 사용자가 GitHub Desktop 에서 Commit, Push.
+- 웹 빌드의 한글 이름 입력은 `Assets/Plugins/WebGL/PaldoInput.jslib` 로 브라우저 입력 칸을 겹쳐 띄우는 방식. 전체 화면은 페이지 전체(documentElement)로 걸어야 이 입력 칸이 보임.
