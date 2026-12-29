@@ -18,6 +18,7 @@ public static class ClaudeBridge
     static readonly string Dir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "ClaudeBridge");
     static readonly object gate = new object();
     static double nextPoll, nextBeat, zombieCheckAt = -1;
+    static string pendingBuild;   // 빌드할 폴더. 답을 먼저 쓴 뒤 다음 틱에서 빌드를 시작합니다
 
     static ClaudeBridge()
     {
@@ -101,6 +102,13 @@ public static class ClaudeBridge
         {
             zombieCheckAt = -1;
             StopIfStale();
+        }
+        if (pendingBuild != null)
+        {
+            string dir = pendingBuild;
+            pendingBuild = null;
+            DoBuild(dir);
+            return;
         }
         if (now < nextPoll) return;
         nextPoll = now + 0.3;
@@ -186,7 +194,7 @@ public static class ClaudeBridge
                     throw new Exception("Web Build Support 모듈이 설치되어 있지 않음");
                 string outDir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Build", "Web");
                 Write("build.txt", "building " + DateTime.Now.ToString("HH:mm:ss") + " -> " + outDir + "\n");
-                EditorApplication.delayCall += () => DoBuild(outDir);
+                pendingBuild = outDir;
                 return "build started";
             }
             case "endgame":   // 시험용: 지금 판을 끝난 것으로 바꿔 승리 창을 띄움

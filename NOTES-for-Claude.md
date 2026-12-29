@@ -38,3 +38,10 @@
 3. `python3 tools/patch-web.py docs/index.html` 실행: 게임을 창에 꽉 채우고, 처음 누를 때 전체 화면으로 들어가게 함(브라우저는 누르기 전 전체 화면을 허락하지 않음). 빌드할 때마다 다시 실행해야 함.
 4. 사용자가 GitHub Desktop 에서 Commit, Push.
 - 웹 빌드의 한글 이름 입력은 `Assets/Plugins/WebGL/PaldoInput.jslib` 로 브라우저 입력 칸을 겹쳐 띄우는 방식. 전체 화면은 페이지 전체(documentElement)로 걸어야 이 입력 칸이 보임.
+
+## 고유 규칙 (2026-12-29 추가, 유니티 버전만)
+- 장날: 상태의 `fair`(물건 0~4). 한 바퀴가 돌 때마다 다른 물건으로 바뀌고, 그 물건의 패는 값이 1개 쌈. 화면 위쪽 칩과 패의 "장날 -1" 표시.
+- 상권 능력: 손잡으면 명성 2(예전 3)와 능력. 조건도 낮춤(두 물건 3장씩 / 세 물건 2장씩 / 보부상은 다섯 물건 1장씩). 능력은 `Rules.PATRON_PERK` 와 `Has/HandLimit/ReserveLimit/MaxKinds/PairNeed/Discount`.
+- 할인은 `Rules.Needs` 가 가장 많이 남은 물건부터 1개씩 깎음.
+- 상단 패널을 누르면 그 상단의 상권과 능력이 보임(modalKind 5).
+- 균형(조건과 명성 수치)은 실제 플레이로 검증하지 않았음. 능력을 얻은 뒤의 동작도 화면으로 직접 보지 못함.

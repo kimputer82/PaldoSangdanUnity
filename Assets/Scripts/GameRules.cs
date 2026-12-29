@@ -30,6 +30,7 @@ public class GameState
 {
     public string phase = "lobby", host = "";
     public int goal = 15, turn;
+    public int fair = -1;        // 오늘의 장날 물건 (0~4). 그 물건의 패는 값이 1개 쌉니다. -1 이면 없음
     public bool final, pend;
     public List<PlayerState> players = new List<PlayerState>();
     public List<int>[] decks;
@@ -58,7 +59,7 @@ public class GameState
         d["players"] = pl;
         if (phase != "lobby")
         {
-            d["turn"] = turn; d["final"] = final; d["pend"] = pend;
+            d["turn"] = turn; d["final"] = final; d["pend"] = pend; d["fair"] = fair;
             d["decks"] = decks;
             var mk = new List<object>();
             foreach (var row in market)
@@ -109,6 +110,7 @@ public class GameState
         s.turn = I(Get(d, "turn"));
         s.final = B(Get(d, "final"));
         s.pend = B(Get(d, "pend"));
+        s.fair = Get(d, "fair") != null ? I(Get(d, "fair")) : -1;
         var pl = Get(d, "players") as List<object>;
         if (pl != null)
         {
@@ -153,12 +155,42 @@ public static class Rules
     public static readonly string[] GOODS = { "비단", "인삼", "유기", "소금", "먹" };
     public static readonly string[] TIERS = { "난전", "점포", "객주" };
     public static readonly string[] PATRONS = { "개성 송상", "의주 만상", "동래 내상", "평양 유상", "경강상인", "한양 시전", "팔도 보부상" };
+    // 상권과 손잡는 조건: 물건별로 열어야 하는 패 수
     public static readonly int[][] PATRON_REQ =
     {
-        new[] { 0, 4, 0, 0, 4 }, new[] { 4, 4, 0, 0, 0 }, new[] { 0, 0, 4, 4, 0 },
-        new[] { 3, 0, 3, 0, 3 }, new[] { 3, 3, 0, 3, 0 }, new[] { 0, 0, 3, 3, 3 },
-        new[] { 2, 2, 2, 2, 2 }
+        new[] { 0, 3, 0, 0, 3 }, new[] { 3, 3, 0, 0, 0 }, new[] { 0, 0, 3, 3, 0 },
+        new[] { 2, 0, 2, 0, 2 }, new[] { 2, 2, 0, 2, 0 }, new[] { 0, 0, 2, 2, 2 },
+        new[] { 1, 1, 1, 1, 1 }
     };
+    // 상권과 손잡으면 명성과 함께 얻는 능력 (PATRONS 와 같은 순서)
+    public const int PATRON_FAME = 2;
+    public static readonly string[] PATRON_PERK =
+    {
+        "인삼 패를 열 때 값 1개 할인",
+        "비단 패를 열 때 값 1개 할인",
+        "물건을 12개까지 들 수 있음",
+        "외상을 4장까지 할 수 있음",
+        "서로 다른 물건을 4개까지 뗄 수 있음",
+        "객주 패를 열 때 값 1개 할인",
+        "같은 물건 2개를 창고에 2개만 있어도 뗄 수 있음"
+    };
+
+    public static bool Has(PlayerState p, int patron) { return p != null && p.pat.Contains(patron); }
+    public static int HandLimit(PlayerState p) { return Has(p, 2) ? 12 : 10; }       // 동래 내상
+    public static int ReserveLimit(PlayerState p) { return Has(p, 3) ? 4 : 3; }      // 평양 유상
+    public static int MaxKinds(PlayerState p) { return Has(p, 4) ? 4 : 3; }          // 경강상인
+    public static int PairNeed(PlayerState p) { return Has(p, 6) ? 2 : 4; }          // 팔도 보부상
+
+    // 이 패를 열 때 깎이는 개수: 장날 물건이면 1, 상권 능력마다 1
+    public static int Discount(GameState s, PlayerState p, Card c)
+    {
+        int d = 0;
+        if (s != null && c.g == s.fair) d++;
+        if (Has(p, 0) && c.g == 1) d++;   // 개성 송상: 인삼
+        if (Has(p, 1) && c.g == 0) d++;   // 의주 만상: 비단
+        if (Has(p, 5) && c.t == 2) d++;   // 한양 시전: 객주
+        return d;
+    }
 
     // 패 구성: { 명성, (내 물건에서 몇 칸 옆 물건, 개수) ... } — 물건 다섯 가지에 똑같이 돌려 적용
     static readonly int[][][] PLAN =
@@ -226,6 +258,7 @@ public static class Rules
         Shuffle(pats);
         s.patrons = pats.GetRange(0, n + 1);
         s.log.Add("장이 열렸습니다.");
+        NewFair(s);
         return s;
     }
 
@@ -235,30 +268,53 @@ public static class Rules
         if (s.log.Count > 8) s.log.RemoveRange(8, s.log.Count - 8);
     }
 
-    // 이 패를 열 수 있으면 true. pay 는 물건별로 낼 개수, coin 은 대신 낼 엽전 수
-    public static bool PayFor(PlayerState p, Card card, out int[] pay, out int coin)
+    // 이 패를 열 때 실제로 내야 하는 물건 수: 값에서 내 점포 수를 빼고, 할인은 가장 많이 남은 물건부터 1개씩 깎습니다
+    public static int[] Needs(GameState s, PlayerState p, Card card)
     {
+        var need = new int[5];
+        for (int i = 0; i < 5; i++) need[i] = Math.Max(0, card.cost[i] - p.bon[i]);
+        for (int k = Discount(s, p, card); k > 0; k--)
+        {
+            int big = 0;
+            for (int i = 1; i < 5; i++) if (need[i] > need[big]) big = i;
+            if (need[big] == 0) break;
+            need[big]--;
+        }
+        return need;
+    }
+
+    // 이 패를 열 수 있으면 true. pay 는 물건별로 낼 개수, coin 은 대신 낼 엽전 수
+    public static bool PayFor(GameState s, PlayerState p, Card card, out int[] pay, out int coin)
+    {
+        var need = Needs(s, p, card);
         pay = new int[5];
         coin = 0;
         for (int i = 0; i < 5; i++)
         {
-            int need = Math.Max(0, card.cost[i] - p.bon[i]);
-            pay[i] = Math.Min(need, p.tok[i]);
-            coin += need - pay[i];
+            pay[i] = Math.Min(need[i], p.tok[i]);
+            coin += need[i] - pay[i];
         }
         return coin <= p.tok[5];
     }
 
-    public static bool CanPay(PlayerState p, Card card)
+    public static bool CanPay(GameState s, PlayerState p, Card card)
     {
         int[] pay; int coin;
-        return PayFor(p, card, out pay, out coin);
+        return PayFor(s, p, card, out pay, out coin);
+    }
+
+    static void NewFair(GameState s)
+    {
+        int f = rng.Next(5);
+        if (f == s.fair) f = (f + 1 + rng.Next(4)) % 5;   // 어제와 다른 물건으로
+        s.fair = f;
+        Say(s, "오늘의 장날은 " + GOODS[f] + "! " + GOODS[f] + " 패 값이 1개 쌉니다.");
     }
 
     static void FinishTurn(GameState s)
     {
         var p = s.Current;
-        if (p.TokenCount() > 10) { s.pend = true; return; }
+        if (p.TokenCount() > HandLimit(p)) { s.pend = true; return; }
         s.pend = false;
         int k = -1;
         for (int i = 0; i < s.patrons.Count && k < 0; i++)
@@ -273,8 +329,8 @@ public static class Rules
             int id = s.patrons[k];
             s.patrons.RemoveAt(k);
             p.pat.Add(id);
-            p.pts += 3;
-            Say(s, p.name + "님이 " + PATRONS[id] + "과 손잡았습니다. 명성 +3");
+            p.pts += PATRON_FAME;
+            Say(s, p.name + "님이 " + PATRONS[id] + "과 손잡았습니다. 명성 +" + PATRON_FAME + ", 능력: " + PATRON_PERK[id]);
         }
         if (p.pts >= s.goal && !s.final)
         {
@@ -283,6 +339,7 @@ public static class Rules
         }
         s.turn = (s.turn + 1) % s.players.Count;
         if (s.final && s.turn == 0) s.phase = "end";
+        else if (s.turn == 0) NewFair(s);   // 한 바퀴 돌 때마다 장날 물건이 바뀜
     }
 
     // 아래 행동들은 잘못된 요청이면 이유를 돌려주고, 잘 되면 null 을 돌려줍니다.
@@ -291,11 +348,11 @@ public static class Rules
     {
         var p = s.Current;
         if (s.pend) return "먼저 물건을 돌려놓으세요.";
-        if (sel.Count == 0 || sel.Count > 3) return "물건을 1~3개 고르세요.";
+        if (sel.Count == 0 || sel.Count > MaxKinds(p)) return "물건을 1~" + MaxKinds(p) + "개 고르세요.";
         foreach (int i in sel) if (i < 0 || i > 4) return "엽전은 가져올 수 없어요.";
         if (sel.Count == 2 && sel[0] == sel[1])
         {
-            if (s.bank[sel[0]] < 4) return "같은 물건 2개는 창고에 4개 이상 있을 때만 가져올 수 있어요.";
+            if (s.bank[sel[0]] < PairNeed(p)) return "같은 물건 2개는 창고에 " + PairNeed(p) + "개 이상 있을 때만 가져올 수 있어요.";
         }
         else
         {
@@ -320,7 +377,7 @@ public static class Rules
         if (id < 0) return "패가 없어요.";
         var card = CARDS[id];
         int[] pay; int coin;
-        if (!PayFor(p, card, out pay, out coin)) return "물건이 모자라요.";
+        if (!PayFor(s, p, card, out pay, out coin)) return "물건이 모자라요.";
         for (int i = 0; i < 5; i++) { p.tok[i] -= pay[i]; s.bank[i] += pay[i]; }
         p.tok[5] -= coin; s.bank[5] += coin;
         p.bon[card.g]++; p.pts += card.p; p.n++;
@@ -335,7 +392,7 @@ public static class Rules
     {
         var p = s.Current;
         if (s.pend) return "먼저 물건을 돌려놓으세요.";
-        if (p.res.Count >= 3) return "외상은 3장까지만 할 수 있어요.";
+        if (p.res.Count >= ReserveLimit(p)) return "외상은 " + ReserveLimit(p) + "장까지만 할 수 있어요.";
         int id;
         if (deck >= 0)
         {
@@ -361,7 +418,7 @@ public static class Rules
         if (!s.pend) return "돌려놓을 필요가 없어요.";
         if (p.tok[i] < 1) return "그 물건이 없어요.";
         p.tok[i]--; s.bank[i]++;
-        if (p.TokenCount() <= 10) FinishTurn(s);
+        if (p.TokenCount() <= HandLimit(p)) FinishTurn(s);
         return null;
     }
 
@@ -377,7 +434,7 @@ public static class Rules
     public static string ForceSkip(GameState s)
     {
         var p = s.Current;
-        while (p.TokenCount() > 10)
+        while (p.TokenCount() > HandLimit(p))
         {
             int g = 0;
             for (int i = 1; i < 6; i++) if (p.tok[i] > p.tok[g]) g = i;

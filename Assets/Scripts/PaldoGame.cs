@@ -49,7 +49,7 @@ public class PaldoGame : MonoBehaviour
     bool local, busy;
     string myId;
     readonly List<int> sel = new List<int>();
-    int modalKind;          // 0 없음, 1 장터 패, 2 외상 패, 3 더미, 4 상권
+    int modalKind;          // 0 없음, 1 장터 패, 2 외상 패, 3 더미, 4 상권, 5 상단 정보
     int modalR, modalC;
 
     string myName = "";
@@ -643,12 +643,12 @@ public class PaldoGame : MonoBehaviour
     {
         if (sel.Contains(g))
         {
-            if (sel.Count == 1 && S.bank[g] >= 4) sel.Add(g);
+            if (sel.Count == 1 && S.bank[g] >= Rules.PairNeed(S.Current)) sel.Add(g);
             else sel.RemoveAll(x => x == g);
         }
         else if (sel.Count == 2 && sel[0] == sel[1]) { sel.Clear(); sel.Add(g); }
-        else if (sel.Count < 3) sel.Add(g);
-        else Toast("물건은 3개까지 고를 수 있어요.");
+        else if (sel.Count < Rules.MaxKinds(S.Current)) sel.Add(g);
+        else Toast("물건은 " + Rules.MaxKinds(S.Current) + "개까지 고를 수 있어요.");
         Render();
     }
 
@@ -751,8 +751,11 @@ public class PaldoGame : MonoBehaviour
             L(n2, 82, y + 34, 430, 50, actDesc[i], 20, MUTE, TextAnchor.UpperLeft, false, true);
         }
         Box(n2, 24, 370, 490, 2, LINE);
-        L(n2, 24, 380, 490, 34, "이기는 법", 30, INK, TextAnchor.MiddleLeft, true);
-        L(n2, 24, 416, 490, 54, "누군가 목표 명성에 닿으면 그 바퀴를 끝까지 돌고, 명성이 가장 높은 상단이 이깁니다.", 20, MUTE, TextAnchor.UpperLeft, false, true);
+        L(n2, 24, 378, 490, 96,
+            "장날: 바퀴마다 한 물건의 패 값이 1개 싸집니다.\n" +
+            "상권: 조건을 채우면 명성 2와 능력을 얻습니다.\n" +
+            "먼저 목표 명성에 닿으면 그 바퀴까지 돌고, 명성이 가장 높은 상단이 이깁니다.",
+            19, MUTE, TextAnchor.UpperLeft);
 
         // 방 들어가기
         var b = Panel(stage, 1260, 280, 540, 730);
@@ -887,11 +890,18 @@ public class PaldoGame : MonoBehaviour
         else L(c2, 0, 0, 220, 44, "목표 명성 " + S.goal, 24, INK, TextAnchor.MiddleCenter);
         if (S.final)
         {
-            var c3 = Box(stage, 710, 18, 160, 44, GOLD, sRound);
+            var c3 = Box(stage, 930, 18, 160, 44, GOLD, sRound);
             L(c3, 0, 0, 160, 44, "마지막 바퀴", 24, INK, TextAnchor.MiddleCenter);
         }
         if (!local && S.host == myId && !mine && S.phase == "play")
-            Btn(stage, 880, 14, 420, 52, cur.name + " 차례 넘기기 (방장)", PANEL, INK, 22, true, () => { var ns = S.Clone(); Rules.ForceSkip(ns); Push(ns); });
+            Btn(stage, 1100, 14, 220, 52, "차례 넘기기 (방장)", PANEL, INK, 20, true, () => { var ns = S.Clone(); Rules.ForceSkip(ns); Push(ns); });
+        if (S.fair >= 0 && S.fair < 5)
+        {
+            // 오늘의 장날: 이 물건의 패는 값이 1개 쌉니다
+            var cf = Box(stage, 710, 18, 210, 44, GOLD, sRound);
+            Chip(cf, 10, 6, 32, 32, S.fair, "", true, false, 18);
+            L(cf, 52, 0, 154, 44, "장날 " + Rules.GOODS[S.fair], 24, INK, TextAnchor.MiddleLeft);
+        }
         string turnText = S.phase != "play" ? "놀이 끝" : (local ? cur.name + " 차례" : (mine ? "내 차례예요!" : cur.name + " 차례"));
         var tp = Box(stage, 1330, 10, 400, 60, (mine && !local) ? (Color)GOLD : (Color)PANEL, sRound);
         L(tp, 0, 0, 400, 60, turnText, 34, INK, TextAnchor.MiddleCenter, true);
@@ -963,15 +973,18 @@ public class PaldoGame : MonoBehaviour
         L(stage, 1330, 624, 570, 40, local && P != null ? P.name + " 외상 장부" : "내 외상 장부", 30, INK, TextAnchor.MiddleLeft, true);
         if (P != null)
         {
-            for (int i = 0; i < 3; i++)
+            int slots = Rules.ReserveLimit(P);
+            float sw = (570f - (slots - 1) * 9f) / slots;
+            for (int i = 0; i < slots; i++)
             {
                 int ii = i;
-                if (i < P.res.Count) DrawCard(stage, 1330 + i * 193, 668, 184, 150, P.res[i], P, () => { modalKind = 2; modalR = ii; Render(); });
+                float sx = 1330 + i * (sw + 9f);
+                if (i < P.res.Count) DrawCard(stage, sx, 668, sw, 150, P.res[i], P, () => { modalKind = 2; modalR = ii; Render(); });
                 else
                 {
-                    Box(stage, 1330 + i * 193, 668, 184, 150, A(LINE, 0.9f), sSmall);
-                    Box(stage, 1333 + i * 193, 671, 178, 144, A(PANEL, 0.75f));
-                    L(stage, 1330 + i * 193, 668, 184, 150, "빈 칸", 20, A(MUTE, 0.6f), TextAnchor.MiddleCenter);
+                    Box(stage, sx, 668, sw, 150, A(LINE, 0.9f), sSmall);
+                    Box(stage, sx + 3, 671, sw - 6, 144, A(PANEL, 0.75f));
+                    L(stage, sx, 668, sw, 150, "빈 칸", 20, A(MUTE, 0.6f), TextAnchor.MiddleCenter);
                 }
             }
         }
@@ -985,7 +998,9 @@ public class PaldoGame : MonoBehaviour
 
     void DrawPlayer(float x, float y, PlayerState p, bool now, bool isMe)
     {
-        Box(stage, x, y, 570, 128, now ? (Color)INK : (Color)LINE, sRound);
+        var frame = Box(stage, x, y, 570, 128, now ? (Color)INK : (Color)LINE, sRound);
+        int who = S.players.IndexOf(p);
+        Click(frame, () => { modalKind = 5; modalR = who; Render(); });
         var pp = Box(stage, x + (now ? 4 : 2), y + (now ? 4 : 2), 570 - (now ? 8 : 4), 128 - (now ? 8 : 4), now ? (Color)WHITE : (Color)PANEL, sRound);
         L(pp, 14, 4, 280, 44, p.name + (isMe ? " (나)" : ""), 26, INK);
         L(pp, 270, 8, 170, 40, "외상 " + p.res.Count + " · 상권 " + p.pat.Count, 20, MUTE);
@@ -1034,7 +1049,7 @@ public class PaldoGame : MonoBehaviour
             return;
         }
         var c = Rules.CARDS[id];
-        bool can = p != null && Rules.CanPay(p, c);
+        bool can = p != null && Rules.CanPay(S, p, c);
         float bd = can ? 5f : 3f;
         var outer = Box(parent, x, y, w, h, can ? (Color)GOLD : (Color)INK, sSmall);
         float band = Mathf.Max(30f, Mathf.Round(h * 0.18f));
@@ -1057,6 +1072,14 @@ public class PaldoGame : MonoBehaviour
             var ic = Tex("good-" + KEY[c.g]);
             float s = ah * 0.62f;
             if (ic != null) Art(outer, bd + aw - s - 10, ay + 8, s, s, ic, 1f);
+        }
+
+        if (S != null && c.g == S.fair)
+        {
+            // 장날 물건의 패: 오른쪽 위에 표시
+            float tw = Mathf.Clamp(w * 0.3f, 54f, 110f), th = tw * 0.42f;
+            var tag = Box(outer, w - bd - tw - 6, ay + 6, tw, th, GOLD, sSmall);
+            L(tag, 0, 0, tw, th, "장날 -1", Mathf.RoundToInt(th * 0.56f), INK, TextAnchor.MiddleCenter);
         }
 
         float ps = Mathf.Clamp(h * 0.14f, 22f, 34f);
@@ -1119,8 +1142,9 @@ public class PaldoGame : MonoBehaviour
         if (mine && S.pend && P != null)
         {
             var sh = Sheet(1040, 420, false);
-            int over = P.TokenCount() - 10;
-            L(sh, 40, 24, 960, 70, "물건이 10개를 넘었어요", 48, INK, TextAnchor.MiddleLeft, true);
+            int limit = Rules.HandLimit(P);
+            int over = P.TokenCount() - limit;
+            L(sh, 40, 24, 960, 70, "물건이 " + limit + "개를 넘었어요", 48, INK, TextAnchor.MiddleLeft, true);
             L(sh, 40, 96, 960, 44, "돌려놓을 물건을 눌러 " + over + "개를 창고에 돌려놓으세요.", 28, MUTE, TextAnchor.MiddleLeft, false, true);
             for (int gI = 0; gI < 6; gI++)
             {
@@ -1138,8 +1162,31 @@ public class PaldoGame : MonoBehaviour
             L(sh, 40, 24, 680, 70, Rules.TIERS[modalR] + " 더미", 48, INK, TextAnchor.MiddleLeft, true);
             L(sh, 40, 100, 680, 80, "맨 위 패를 보지 않고 외상으로 찜합니다. 엽전 1개를 받아요.", 26, INK, TextAnchor.UpperLeft, false, true);
             int r = modalR;
-            Btn(sh, 40, 210, 340, 84, "외상으로 찜하기", ACCENT, WHITE, 30, on && P != null && P.res.Count < 3, () => Act(s => Rules.Reserve(s, r, 0, 0)));
+            Btn(sh, 40, 210, 340, 84, "외상으로 찜하기", ACCENT, WHITE, 30, on && P != null && P.res.Count < Rules.ReserveLimit(P), () => Act(s => Rules.Reserve(s, r, 0, 0)));
             Btn(sh, 480, 210, 240, 84, "닫기", WHITE, INK, 30, true, () => { modalKind = 0; Render(); });
+            return;
+        }
+
+        if (modalKind == 5)
+        {
+            if (modalR < 0 || modalR >= S.players.Count) { modalKind = 0; return; }
+            var who = S.players[modalR];
+            int rowsN = Mathf.Max(1, who.pat.Count);
+            var sh = Sheet(900, 250 + rowsN * 76 + 110, true);
+            L(sh, 40, 24, 560, 70, who.name, 48, INK, TextAnchor.MiddleLeft, true);
+            Fame(sh, 720, 34, 50);
+            L(sh, 776, 24, 84, 70, who.pts.ToString(), 54, INK, TextAnchor.MiddleRight, true);
+            L(sh, 40, 100, 820, 40, "연 패 " + who.n + "장 · 외상 " + who.res.Count + "장 · 물건 " + who.TokenCount() + "/" + Rules.HandLimit(who), 24, MUTE);
+            L(sh, 40, 160, 820, 50, "손잡은 상권과 능력", 32, INK, TextAnchor.MiddleLeft, true);
+            if (who.pat.Count == 0) L(sh, 40, 220, 820, 60, "아직 손잡은 상권이 없습니다.", 24, MUTE);
+            for (int i = 0; i < who.pat.Count; i++)
+            {
+                int pt = who.pat[i];
+                var row = Box(sh, 40, 220 + i * 76, 820, 66, GOLD, sSmall);
+                L(row, 16, 0, 220, 66, Rules.PATRONS[pt], 28, INK, TextAnchor.MiddleLeft, true);
+                L(row, 240, 0, 570, 66, Rules.PATRON_PERK[pt], 22, INK, TextAnchor.MiddleLeft);
+            }
+            Btn(sh, 660, 250 + rowsN * 76, 200, 70, "닫기", WHITE, INK, 28, true, () => { modalKind = 0; Render(); });
             return;
         }
 
@@ -1152,7 +1199,7 @@ public class PaldoGame : MonoBehaviour
             if (pic != null) Art(sh, 40, 36, 820, 410, pic, 2f);
             else Box(sh, 40, 36, 820, 410, WHITE);
             L(sh, 40, 458, 600, 70, Rules.PATRONS[pid], 54, INK, TextAnchor.MiddleLeft, true);
-            L(sh, 640, 458, 220, 70, "명성 +3", 40, INK, TextAnchor.MiddleRight, true);
+            L(sh, 640, 458, 220, 70, "명성 +" + Rules.PATRON_FAME, 40, INK, TextAnchor.MiddleRight, true);
             var need = Rules.PATRON_REQ[pid];
             float cx = 40;
             for (int g = 0; g < 5; g++)
@@ -1164,7 +1211,9 @@ public class PaldoGame : MonoBehaviour
                 L(sh, cx + 54, 536, 220, 52, Rules.GOODS[g] + have, 24, done ? (Color)ACCENT : (Color)MUTE);
                 cx += 270;
             }
-            L(sh, 40, 598, 820, 66, "이 물건의 패를 적힌 수만큼 열면 상인들이 찾아옵니다. 조건을 채운 차례가 끝날 때 저절로 손잡습니다.", 24, MUTE, TextAnchor.UpperLeft, false, true);
+            var perk = Box(sh, 40, 596, 820, 54, GOLD, sSmall);
+            L(perk, 16, 0, 790, 54, "능력: " + Rules.PATRON_PERK[pid], 26, INK, TextAnchor.MiddleLeft);
+            L(sh, 40, 660, 600, 84, "이 물건의 패를 적힌 수만큼 열면, 그 차례가 끝날 때 저절로 손잡습니다.", 22, MUTE, TextAnchor.UpperLeft);
             Btn(sh, 660, 668, 200, 70, "닫기", WHITE, INK, 28, true, () => { modalKind = 0; Render(); });
             return;
         }
@@ -1177,7 +1226,8 @@ public class PaldoGame : MonoBehaviour
         var sheet = Sheet(820, 700, true);
         DrawCard(sheet, 160, 36, 500, 400, id, P, null);
         int[] pay = null; int coin = 0;
-        bool canPay = P != null && Rules.PayFor(P, card, out pay, out coin);
+        bool canPay = P != null && Rules.PayFor(S, P, card, out pay, out coin);
+        int cut = P != null ? Rules.Discount(S, P, card) : 0;
         string msg;
         if (canPay)
         {
@@ -1187,10 +1237,11 @@ public class PaldoGame : MonoBehaviour
             msg = parts.Count > 0 ? "낼 것: " + string.Join(", ", parts.ToArray()) : "낼 것 없음. 점포 할인으로 공짜예요!";
         }
         else msg = "아직 물건이 모자라요. 흐린 숫자는 내 점포가 이미 깎아 준 값입니다.";
+        if (cut > 0) msg += " 장날과 능력으로 " + cut + "개 할인됩니다.";
         L(sheet, 40, 452, 740, 80, msg, 26, MUTE, TextAnchor.MiddleCenter, false, true);
         int mk = modalKind, mr = modalR, mc = modalC;
         Btn(sheet, 40, 560, 240, 96, "패 열기", ACCENT, WHITE, 34, on && canPay, () => Act(s => mk == 2 ? Rules.Buy(s, mr, 0, 0) : Rules.Buy(s, -1, mr, mc)));
-        if (mk == 1) Btn(sheet, 300, 560, 290, 96, "외상으로 찜하기", WHITE, INK, 28, on && P != null && P.res.Count < 3, () => Act(s => Rules.Reserve(s, -1, mr, mc)));
+        if (mk == 1) Btn(sheet, 300, 560, 290, 96, "외상으로 찜하기", WHITE, INK, 28, on && P != null && P.res.Count < Rules.ReserveLimit(P), () => Act(s => Rules.Reserve(s, -1, mr, mc)));
         Btn(sheet, 610, 560, 170, 96, "닫기", WHITE, INK, 30, true, () => { modalKind = 0; Render(); });
     }
 }
