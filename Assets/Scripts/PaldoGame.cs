@@ -538,6 +538,7 @@ public class PaldoGame : MonoBehaviour
     void Leave()
     {
         S = null; code = null; local = false; ver = 0; busy = false; lobbySig = "";
+        codeStr = "";   // 나가면 적어 둔 방 번호도 지움
         sel.Clear(); modalKind = 0;
         PlayerPrefs.DeleteKey("paldo_room");
         Render();
