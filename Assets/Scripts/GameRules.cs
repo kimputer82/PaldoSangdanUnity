@@ -382,7 +382,7 @@ public static class Rules
         p.tok[5] -= coin; s.bank[5] += coin;
         p.bon[card.g]++; p.pts += card.p; p.n++;
         if (resIdx >= 0) p.res.RemoveAt(resIdx); else Refill(s, r, c);
-        Say(s, p.name + "님이 " + GOODS[card.g] + " " + TIERS[card.t] + "을(를) 열었습니다." + (card.p > 0 ? " 명성 +" + card.p : ""));
+        Say(s, p.name + "님이 " + GOODS[card.g] + " " + TIERS[card.t] + "을(를) 구입했습니다." + (card.p > 0 ? " 명성 +" + card.p : ""));
         FinishTurn(s);
         return null;
     }

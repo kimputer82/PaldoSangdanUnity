@@ -61,6 +61,8 @@ public class PaldoGame : MonoBehaviour
     RawImage bgArt;
     GameObject toastGo;
     Text toastText;
+    RectTransform toastX;
+    bool toastSticky;
     float toastUntil;
     Font fMain, fTitle;
     Sprite sRound, sSmall, sCircle;
@@ -170,8 +172,18 @@ public class PaldoGame : MonoBehaviour
         trt.anchoredPosition = new Vector2(0, 40);
         trt.sizeDelta = new Vector2(1000, 70);
         var tim = tgo.AddComponent<Image>();
-        tim.sprite = sRound; tim.type = Image.Type.Sliced; tim.color = INK; tim.raycastTarget = false;
+        tim.sprite = sRound; tim.type = Image.Type.Sliced; tim.color = INK;
         toastText = L(trt, 0, 0, 1000, 70, "", 28, WHITE, TextAnchor.MiddleCenter);
+        // 닫기(x): 상자 어디를 눌러도 닫힙니다
+        toastX = Box(trt, 0, 0, 44, 44, A(WHITE, 0.16f), sRound);
+        for (int k = 0; k < 2; k++)
+        {
+            var bar = Box(toastX, 10, 20, 24, 4, WHITE);
+            bar.pivot = new Vector2(0.5f, 0.5f);
+            bar.anchoredPosition = new Vector2(22, -22);
+            bar.localRotation = Quaternion.Euler(0, 0, k == 0 ? 45 : -45);
+        }
+        Click(trt, () => toastGo.SetActive(false));
         toastGo = tgo;
         toastGo.SetActive(false);
     }
@@ -367,12 +379,31 @@ public class PaldoGame : MonoBehaviour
         L(rt, 0, 0, w, h, text, size, A(OnGood(g), dim ? 0.6f : 1f), TextAnchor.MiddleCenter);
     }
 
-    void Toast(string msg)
+    // 짧은 알림. sticky 면 가운데에 크게 띄우고 x 를 누를 때까지 남습니다.
+    void Toast(string msg, bool sticky = false)
     {
-        toastText.text = WrapWords(fMain, SplitSentences(msg), 28, 960);
+        const int size = 28;
+        string text = WrapWords(fMain, SplitSentences(msg), size, sticky ? 760 : 900);
+        var lines = text.Split('\n');
+        float tw = 0f;
+        foreach (var ln in lines) tw = Mathf.Max(tw, TextWidth(fMain, ln, size));
+        float padX = 44f, padY = 30f, xw = 44f, gap = 24f;
+        float textW = tw + 16f, textH = lines.Length * size * 1.5f;
+        float w = padX + textW + gap + xw + 24f, h = Mathf.Max(textH + padY * 2f, 96f);
+        var trt = (RectTransform)toastGo.transform;
+        trt.sizeDelta = new Vector2(w, h);
+        trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0.5f, sticky ? 0.5f : 0f);
+        trt.anchoredPosition = new Vector2(0, sticky ? 0 : 40);
+        var lrt = toastText.rectTransform;
+        lrt.anchoredPosition = new Vector2(padX, -(h - textH) / 2f);
+        lrt.sizeDelta = new Vector2(textW, textH);
+        toastText.alignment = TextAnchor.MiddleLeft;
+        toastText.text = text;
+        toastX.anchoredPosition = new Vector2(w - 14f - xw, -14f);
         toastGo.SetActive(true);
         toastGo.transform.SetAsLastSibling();
-        toastUntil = Time.unscaledTime + 2.8f;
+        toastSticky = sticky;
+        toastUntil = sticky ? float.MaxValue : Time.unscaledTime + 3.5f;
     }
 
     // ───────── 서버 (Firebase Realtime Database, REST 방식) ─────────
@@ -657,6 +688,7 @@ public class PaldoGame : MonoBehaviour
     // ───────── 다시 그리기 ─────────
     void Render()
     {
+        if (toastSticky && toastGo != null && toastGo.activeSelf) toastGo.SetActive(false);
         for (int i = stage.childCount - 1; i >= 0; i--)
         {
             var ch = stage.GetChild(i).gameObject;
@@ -738,11 +770,11 @@ public class PaldoGame : MonoBehaviour
         var n2 = Panel(stage, 690, 530, 540, 480);
         L(n2, 24, 14, 480, 50, "놀이 방법", 38, INK, TextAnchor.MiddleLeft, true);
         L(n2, 24, 66, 490, 34, "내 차례에 셋 중 하나를 합니다.", 24, MUTE);
-        string[] actName = { "물건 떼기", "패 열기", "외상" };
+        string[] actName = { "물건 떼기", "패 구입하기", "외상" };
         string[] actDesc =
         {
             "창고에서 물건을 가져옵니다.",
-            "물건을 내고 패를 열어 명성을 얻습니다.",
+            "물건을 내고 패를 구입해 명성을 얻습니다.",
             "패 1장을 찜하고 엽전 1개를 받습니다."
         };
         for (int i = 0; i < 3; i++)
@@ -899,6 +931,8 @@ public class PaldoGame : MonoBehaviour
             var cf = Box(stage, 710, 18, 210, 44, GOLD, sRound);
             Chip(cf, 10, 6, 32, 32, S.fair, "", true, false, 18);
             L(cf, 52, 0, 154, 44, "장날 " + Rules.GOODS[S.fair], 24, INK, TextAnchor.MiddleLeft);
+            string fg = Rules.GOODS[S.fair];
+            Click(cf, () => Toast("오늘의 장날은 " + fg + "! " + fg + " 패(난전, 점포, 객주)를 살 때 값이 1개 쌉니다. 그 패에서 가장 많이 내야 하는 물건이 1개 줄어듭니다. 노란 '장날 -1' 딱지가 붙은 패가 할인되는 패입니다. 장날 물건은 한 바퀴가 돌 때마다 바뀝니다.", true));
         }
         string turnText = S.phase != "play" ? "놀이 끝" : (local ? cur.name + " 차례" : (mine ? "내 차례예요!" : cur.name + " 차례"));
         var tp = Box(stage, 1330, 10, 300, 60, (mine && !local) ? (Color)GOLD : (Color)PANEL, sRound);
@@ -959,7 +993,10 @@ public class PaldoGame : MonoBehaviour
             int g = gI;
             int cnt = sel.FindAll(v => v == g).Count;
             bool can = g < 5 && on && S.bank[g] > 0;
-            Disc(stage, 24 + g * 150, 912, 108, g, S.bank[g] + " " + GNAME[g], cnt, S.bank[g] == 0, can ? (Action)(() => ToggleStock(g)) : null);
+            Action pick = null;
+            if (g == 5) pick = () => Toast("엽전은 가져올 수 없어요. 패를 외상으로 찜할 때 1개 받습니다. 엽전은 패를 살 때 모자란 물건 대신 낼 수 있어요.", true);
+            else if (can) pick = () => ToggleStock(g);
+            Disc(stage, 24 + g * 150, 912, 108, g, S.bank[g] + " " + GNAME[g], cnt, S.bank[g] == 0, pick);
         }
         Btn(stage, 940, 930, 180, 76, "가져오기", ACCENT, WHITE, 30, on && sel.Count > 0, () => { var pick = new List<int>(sel); Act(s => Rules.Take(s, pick)); });
         Btn(stage, 1130, 930, 180, 76, "차례 넘기기", PANEL, INK, 26, on, () => Act(Rules.Pass));
@@ -969,7 +1006,15 @@ public class PaldoGame : MonoBehaviour
         for (int i = 0; i < S.players.Count; i++) DrawPlayer(1330, 80 + i * 136, S.players[i], i == S.turn && S.phase == "play", i == me && !local);
 
         // 외상 장부
-        L(stage, 1330, 624, 570, 40, local && P != null ? P.name + " 외상 장부" : "내 외상 장부", 30, INK, TextAnchor.MiddleLeft, true);
+        L(stage, 1330, 624, 310, 40, local && P != null ? P.name + " 외상 장부" : "내 외상 장부", 30, INK, TextAnchor.MiddleLeft, true);
+        if (P != null)
+        {
+            // 손잡은 상권의 능력을 언제든 다시 볼 수 있는 버튼
+            int mine2 = me;
+            bool any = P.pat.Count > 0;
+            Btn(stage, 1650, 624, 250, 40, "내 능력 보기 (" + P.pat.Count + ")", any ? (Color)GOLD : (Color)PANEL, INK, 20, true,
+                () => { modalKind = 5; modalR = mine2; Render(); });
+        }
         if (P != null)
         {
             int slots = Rules.ReserveLimit(P);
@@ -1002,7 +1047,9 @@ public class PaldoGame : MonoBehaviour
         Click(frame, () => { modalKind = 5; modalR = who; Render(); });
         var pp = Box(stage, x + (now ? 4 : 2), y + (now ? 4 : 2), 570 - (now ? 8 : 4), 128 - (now ? 8 : 4), now ? (Color)WHITE : (Color)PANEL, sRound);
         L(pp, 14, 4, 280, 44, p.name + (isMe ? " (나)" : ""), 26, INK);
-        L(pp, 270, 8, 170, 40, "외상 " + p.res.Count + " · 상권 " + p.pat.Count, 20, MUTE);
+        L(pp, 262, 8, 80, 40, "외상 " + p.res.Count, 20, MUTE);
+        var pill = Box(pp, 340, 10, 92, 36, p.pat.Count > 0 ? (Color)GOLD : A(LINE, 0.7f), sSmall);
+        L(pill, 0, 0, 92, 36, "상권 " + p.pat.Count, 20, INK, TextAnchor.MiddleCenter);
         Fame(pp, 440, 8, 42);
         L(pp, 484, 0, 70, 56, p.pts.ToString(), 50, INK, TextAnchor.MiddleRight, true);
         for (int g = 0; g < 5; g++)
@@ -1118,14 +1165,14 @@ public class PaldoGame : MonoBehaviour
 
         float y = 134;
         y = HelpBlock(sh, 56, y, 730, 0, "목표",
-            "물건을 모아 패를 열고 명성을 쌓습니다. 누군가 목표 명성에 닿으면 그 바퀴를 끝까지 돕니다. 명성이 가장 높은 상단이 이기고, 같으면 패를 적게 연 상단이 이깁니다.");
+            "물건을 모아 패를 구입하고 명성을 쌓습니다. 누군가 목표 명성에 닿으면 그 바퀴를 끝까지 돕니다. 명성이 가장 높은 상단이 이기고, 같으면 패를 적게 연 상단이 이깁니다.");
         y = HelpBlock(sh, 56, y, 730, 0, "내 차례에 하는 일", "아래 셋 중 하나를 고릅니다.");
         y = HelpBlock(sh, 56, y, 730, 1, "물건 떼기",
             "서로 다른 물건을 3개까지 가져옵니다. 또는 창고에 4개 이상 남은 물건을 2개 가져옵니다. 같은 물건을 한 번 더 누르면 2개가 됩니다.");
-        y = HelpBlock(sh, 56, y, 730, 2, "패 열기",
-            "패에 적힌 값만큼 물건을 내고 패를 엽니다. 깃발 옆 숫자가 그 패의 명성입니다. 연 패는 그 물건 값을 1개씩 계속 깎아 줍니다.");
+        y = HelpBlock(sh, 56, y, 730, 2, "패 구입하기",
+            "패에 적힌 값만큼 물건을 내고 패를 구입합니다. 깃발 옆 숫자가 그 패의 명성입니다. 구입한 패는 그 물건 값을 1개씩 계속 깎아 줍니다.");
         HelpBlock(sh, 56, y, 730, 3, "외상",
-            "패 1장을 찜하고 엽전 1개를 받습니다. 찜한 패는 나만 열 수 있습니다. 3장까지 찜할 수 있습니다.");
+            "패 1장을 찜하고 엽전 1개를 받습니다. 찜한 패는 나만 구입할 수 있습니다. 3장까지 찜할 수 있습니다.");
 
         Box(sh, 818, 134, 3, 840, LINE);
         float y2 = 134;
@@ -1136,9 +1183,9 @@ public class PaldoGame : MonoBehaviour
         y2 = HelpBlock(sh, 852, y2, 730, 0, "장날",
             "한 바퀴가 돌 때마다 장날 물건이 바뀝니다. 장날 물건의 패는 값이 1개 쌉니다. 화면 위쪽과 패의 노란 딱지로 알 수 있습니다.");
         y2 = HelpBlock(sh, 852, y2, 730, 0, "상권",
-            "상권 패에 적힌 수만큼 패를 열면 그 차례가 끝날 때 손잡습니다. 명성 " + Rules.PATRON_FAME + "와 능력을 얻습니다. 상권 패를 누르면 능력을 볼 수 있습니다.");
+            "상권 패에 적힌 수만큼 패를 구입하면 그 차례가 끝날 때 손잡습니다. 명성 " + Rules.PATRON_FAME + "와 능력을 얻습니다. 상권 패를 누르면 능력을 볼 수 있습니다.");
         HelpBlock(sh, 852, y2, 730, 0, "알아 두면 좋은 것",
-            "패나 더미를 누르면 열기와 외상을 고를 수 있습니다. 상단 이름표를 누르면 그 상단의 능력이 보입니다. 테두리가 노란 패는 지금 열 수 있는 패입니다.");
+            "패나 더미를 누르면 구입하기와 외상을 고를 수 있습니다. 상단 이름표나 내 능력 보기를 누르면 손잡은 상권의 능력이 보입니다. 테두리가 노란 패는 지금 구입할 수 있는 패입니다.");
     }
 
     // ───────── 창 ─────────
@@ -1224,15 +1271,19 @@ public class PaldoGame : MonoBehaviour
             L(sh, 40, 24, 560, 70, who.name, 48, INK, TextAnchor.MiddleLeft, true);
             Fame(sh, 720, 34, 50);
             L(sh, 776, 24, 84, 70, who.pts.ToString(), 54, INK, TextAnchor.MiddleRight, true);
-            L(sh, 40, 100, 820, 40, "연 패 " + who.n + "장 · 외상 " + who.res.Count + "장 · 물건 " + who.TokenCount() + "/" + Rules.HandLimit(who), 24, MUTE);
+            L(sh, 40, 100, 820, 40, "구입한 패 " + who.n + "장 · 외상 " + who.res.Count + "장 · 물건 " + who.TokenCount() + "/" + Rules.HandLimit(who), 24, MUTE);
             L(sh, 40, 160, 820, 50, "손잡은 상권과 능력", 32, INK, TextAnchor.MiddleLeft, true);
             if (who.pat.Count == 0) L(sh, 40, 220, 820, 60, "아직 손잡은 상권이 없습니다.", 24, MUTE);
             for (int i = 0; i < who.pat.Count; i++)
             {
                 int pt = who.pat[i];
                 var row = Box(sh, 40, 220 + i * 76, 820, 66, GOLD, sSmall);
-                L(row, 16, 0, 220, 66, Rules.PATRONS[pt], 28, INK, TextAnchor.MiddleLeft, true);
-                L(row, 240, 0, 570, 66, Rules.PATRON_PERK[pt], 22, INK, TextAnchor.MiddleLeft);
+                var thumb = Tex("patron-" + PKEY[pt]);
+                float nx = 16;
+                if (thumb != null) { Art(row, 4, 4, 116, 58, thumb, 2f); nx = 132; }
+                L(row, nx, 0, 200, 66, Rules.PATRONS[pt], 28, INK, TextAnchor.MiddleLeft, true);
+                L(row, nx + 196, 0, 820 - nx - 206, 66, Rules.PATRON_PERK[pt], 21, INK, TextAnchor.MiddleLeft);
+                Click(row, () => { modalKind = 4; modalR = pt; Render(); });   // 누르면 그 상권의 큰 그림
             }
             Btn(sh, 660, 250 + rowsN * 76, 200, 70, "닫기", WHITE, INK, 28, true, () => { modalKind = 0; Render(); });
             return;
@@ -1261,7 +1312,7 @@ public class PaldoGame : MonoBehaviour
             }
             var perk = Box(sh, 40, 596, 820, 54, GOLD, sSmall);
             L(perk, 16, 0, 790, 54, "능력: " + Rules.PATRON_PERK[pid], 26, INK, TextAnchor.MiddleLeft);
-            L(sh, 40, 660, 600, 84, "이 물건의 패를 적힌 수만큼 열면, 그 차례가 끝날 때 저절로 손잡습니다.", 22, MUTE, TextAnchor.UpperLeft);
+            L(sh, 40, 660, 600, 84, "이 물건의 패를 적힌 수만큼 구입하면, 그 차례가 끝날 때 저절로 손잡습니다.", 22, MUTE, TextAnchor.UpperLeft);
             Btn(sh, 660, 668, 200, 70, "닫기", WHITE, INK, 28, true, () => { modalKind = 0; Render(); });
             return;
         }
@@ -1275,7 +1326,6 @@ public class PaldoGame : MonoBehaviour
         DrawCard(sheet, 160, 36, 500, 400, id, P, null);
         int[] pay = null; int coin = 0;
         bool canPay = P != null && Rules.PayFor(S, P, card, out pay, out coin);
-        int cut = P != null ? Rules.Discount(S, P, card) : 0;
         string msg;
         if (canPay)
         {
@@ -1285,10 +1335,9 @@ public class PaldoGame : MonoBehaviour
             msg = parts.Count > 0 ? "낼 것: " + string.Join(", ", parts.ToArray()) : "낼 것 없음. 점포 할인으로 공짜예요!";
         }
         else msg = "아직 물건이 모자라요. 흐린 숫자는 내 점포가 이미 깎아 준 값입니다.";
-        if (cut > 0) msg += " 장날과 능력으로 " + cut + "개 할인됩니다.";
         L(sheet, 40, 452, 740, 80, msg, 26, MUTE, TextAnchor.MiddleCenter, false, true);
         int mk = modalKind, mr = modalR, mc = modalC;
-        Btn(sheet, 40, 560, 240, 96, "패 열기", ACCENT, WHITE, 34, on && canPay, () => Act(s => mk == 2 ? Rules.Buy(s, mr, 0, 0) : Rules.Buy(s, -1, mr, mc)));
+        Btn(sheet, 40, 560, 240, 96, "패 구입하기", ACCENT, WHITE, 34, on && canPay, () => Act(s => mk == 2 ? Rules.Buy(s, mr, 0, 0) : Rules.Buy(s, -1, mr, mc)));
         if (mk == 1) Btn(sheet, 300, 560, 290, 96, "외상으로 찜하기", WHITE, INK, 28, on && P != null && P.res.Count < Rules.ReserveLimit(P), () => Act(s => Rules.Reserve(s, -1, mr, mc)));
         Btn(sheet, 610, 560, 170, 96, "닫기", WHITE, INK, 30, true, () => { modalKind = 0; Render(); });
     }

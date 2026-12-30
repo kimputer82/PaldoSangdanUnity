@@ -10,7 +10,7 @@ using UnityEngine.UI;
 
 // Claude가 파일로 에디터를 다루기 위한 다리입니다. 에디터에서만 동작하고 빌드에는 들어가지 않습니다.
 // 프로젝트 폴더의 ClaudeBridge/cmd.txt 에 "<번호> <명령> <인자>" 한 줄을 쓰면 실행하고 result.txt 에 답을 씁니다.
-// 명령: ping, refresh, play, stop, shot, ui, press <글자>, pressi <번호>, type <글자>, state, endgame, webcheck, build
+// 명령: ping, refresh, play, stop, shot, ui, press <글자>, pressi <번호>, type <글자>, state, endgame, givepatron <번호>, webcheck, build
 // 게임 스크립트와 따로 컴파일되므로, 게임 코드에 오류가 있어도 이 다리는 살아서 오류를 compile.txt 에 적습니다.
 [InitializeOnLoad]
 public static class ClaudeBridge
@@ -196,6 +196,20 @@ public static class ClaudeBridge
                 Write("build.txt", "building " + DateTime.Now.ToString("HH:mm:ss") + " -> " + outDir + "\n");
                 pendingBuild = outDir;
                 return "build started";
+            }
+            case "givepatron":   // 시험용: 지금 차례인 상단에게 상권(0~6)을 줌
+            {
+                var comp = Root().GetComponent("PaldoGame");
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+                object s = comp.GetType().GetField("S", flags).GetValue(comp);
+                if (s == null) throw new Exception("진행 중인 판이 없음");
+                var players = (System.Collections.IList)s.GetType().GetField("players").GetValue(s);
+                int turn = (int)s.GetType().GetField("turn").GetValue(s);
+                object pl = players[turn];
+                var pat = (System.Collections.IList)pl.GetType().GetField("pat").GetValue(pl);
+                pat.Add(int.Parse(arg));
+                comp.GetType().GetMethod("Render", flags).Invoke(comp, null);
+                return "given " + arg;
             }
             case "endgame":   // 시험용: 지금 판을 끝난 것으로 바꿔 승리 창을 띄움
             {
